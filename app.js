@@ -35,25 +35,35 @@ if (process.env.NODE_ENV === "production" && allowedOrigins.length === 0) {
   throw new Error("CLIENT_URL is required in production.");
 }
 
+// app.use(
+//   cors({
+//     origin(origin, callback) {
+//       if (
+//         !origin ||
+//         allowedOrigins.includes("*") ||
+//         allowedOrigins.includes(origin)
+//       ) {
+//         return callback(null, true);
+//       }
+
+//       console.warn("Blocked CORS request from origin:", origin);
+//       return callback(new Error(`Not allowed by CORS: ${origin}`));
+//     },
+//     credentials: true,
+//     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+//     allowedHeaders: ["Content-Type", "Authorization"],
+//   }),
+// );
 app.use(
   cors({
-    origin(origin, callback) {
-      if (
-        !origin ||
-        allowedOrigins.includes("*") ||
-        allowedOrigins.includes(origin)
-      ) {
-        return callback(null, true);
-      }
-
-      console.warn("Blocked CORS request from origin:", origin);
-      return callback(new Error(`Not allowed by CORS: ${origin}`));
-    },
-    credentials: true,
+    origin: ["https://juvo-os.app", "https://www.juvo-os.app"],
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
   }),
 );
+
+app.options("*", cors());
 
 // app.use(cors({
 //   origin: "",

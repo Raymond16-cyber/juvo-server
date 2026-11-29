@@ -158,7 +158,7 @@ async function awardAchievement(userId, achievementId, evaluation, metadata = {}
     });
     return { awarded: true, achievement: doc };
   } catch (error) {
-    // Duplicate key — already earned (idempotent).
+    // Duplicate key - already earned (idempotent).
     if (error?.code === 11000) {
       return { awarded: false, reason: "already_earned" };
     }

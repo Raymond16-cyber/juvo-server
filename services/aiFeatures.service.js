@@ -463,8 +463,8 @@ function buildPlanComplianceChecks({ plan, trades, journal }) {
         ok: "needs_confirmation",
         evidence:
           rule.kind === "commitment"
-            ? "Personal commitment — mark whether you followed it."
-            : "Behavioural or strategy rule — confirm from your session notes.",
+            ? "Personal commitment - mark whether you followed it."
+            : "Behavioural or strategy rule - confirm from your session notes.",
         source: "manual",
       }),
     );

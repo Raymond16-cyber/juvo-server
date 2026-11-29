@@ -342,8 +342,8 @@ export async function writePdfExport(userId, query, response) {
   heading("Journal entries");
   for (const journal of data.journals) {
     if (doc.y > 720) doc.addPage();
-    doc.fontSize(10).fillColor("#111827").text(`${displayDate(journal.journalDate)} · ${pdfText(journal.status)}`);
-    doc.fontSize(8.5).fillColor("#4b5563").text(`Trades: ${(journal.trades || []).length} · P/L: ${journal.totalProfitLossReporting ?? "Unavailable"}`);
+    doc.fontSize(10).fillColor("#111827").text(`${displayDate(journal.journalDate)} - ${pdfText(journal.status)}`);
+    doc.fontSize(8.5).fillColor("#4b5563").text(`Trades: ${(journal.trades || []).length} - P/L: ${journal.totalProfitLossReporting ?? "Unavailable"}`);
     doc.moveDown(0.25);
     const lesson = journal.review?.lessonsLearned || journal.review?.whatCouldImprove || "No review note recorded.";
     doc.text(pdfText(lesson), { width: 510 });
@@ -354,14 +354,14 @@ export async function writePdfExport(userId, query, response) {
   heading("Trading accounts");
   data.accounts.forEach((account) => row(
     safeText(account.accountName, "Account"),
-    `${safeText(account.broker)} · ${safeText(account.currency || account.accountCurrency)} · ${safeText(account.status)}`,
+    `${safeText(account.broker)} - ${safeText(account.currency || account.accountCurrency)} - ${safeText(account.status)}`,
   ));
   if (!data.accounts.length) doc.fontSize(10).text("No trading accounts are available.");
 
   const pages = doc.bufferedPageRange();
   for (let index = 0; index < pages.count; index += 1) {
     doc.switchToPage(index);
-    doc.fontSize(8).fillColor("#6b7280").text(`JUVO · Page ${index + 1} of ${pages.count}`, 42, 806, { align: "center", width: 511 });
+    doc.fontSize(8).fillColor("#6b7280").text(`JUVO - Page ${index + 1} of ${pages.count}`, 42, 806, { align: "center", width: 511 });
   }
   doc.end();
 }

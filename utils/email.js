@@ -92,7 +92,7 @@ export async function sendOtpToEmail(email, otp, type) {
             reset, you can safely ignore this email.
           </p>
 
-          <p>— The JUVO Team</p>
+          <p> -  The JUVO Team</p>
         </div>
       `;
       break;

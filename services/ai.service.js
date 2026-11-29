@@ -60,7 +60,7 @@ function readGeminiText(response) {
 }
 
 function geminiErrorMessage(error) {
-  // Server logs only — may include provider details.
+  // Server logs only - may include provider details.
   return (
     error?.error?.message ||
     error?.message ||

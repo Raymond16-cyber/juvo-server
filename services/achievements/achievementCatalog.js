@@ -19,7 +19,7 @@ const CATEGORIES = Object.freeze({
 });
 
 const ACHIEVEMENTS = Object.freeze([
-  // —— JUVO Journey (account age from createdAt) ——
+  // - -  JUVO Journey (account age from createdAt) - - 
   {
     id: "journey_7_days",
     category: CATEGORIES.journey,
@@ -65,7 +65,7 @@ const ACHIEVEMENTS = Object.freeze([
     metric: "account_age_days",
   },
 
-  // —— Journaling ——
+  // - -  Journaling - - 
   {
     id: "first_journal",
     category: CATEGORIES.journaling,
@@ -122,7 +122,7 @@ const ACHIEVEMENTS = Object.freeze([
     metric: "no_trade_days",
   },
 
-  // —— Consistency (streaks — uses journal streak service stats) ——
+  // - -  Consistency (streaks - uses journal streak service stats) - - 
   {
     id: "streak_7",
     category: CATEGORIES.consistency,
@@ -146,7 +146,7 @@ const ACHIEVEMENTS = Object.freeze([
     metric: "longest_streak",
   },
 
-  // —— Trading Records ——
+  // - -  Trading Records - - 
   {
     id: "journal_builder",
     category: CATEGORIES.trading_records,
@@ -170,7 +170,7 @@ const ACHIEVEMENTS = Object.freeze([
     metric: "trade_count",
   },
 
-  // —— Discipline ——
+  // - -  Discipline - - 
   {
     id: "plan_reviewer",
     category: CATEGORIES.discipline,

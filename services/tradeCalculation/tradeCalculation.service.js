@@ -159,7 +159,7 @@ async function convertQuoteRiskToAccount({
   const account = String(accountCurrency || "").toUpperCase() || null;
 
   if (!quote || !account) {
-    // Assume same currency when unknown — mark approximate.
+    // Assume same currency when unknown - mark approximate.
     return {
       lossPerLotAccount: lossPerLotQuote,
       fx: {
