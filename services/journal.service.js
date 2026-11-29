@@ -36,6 +36,7 @@ import {
   validateCompleteJournalInput,
   validateJournalInput,
   validateTradeInput,
+  validateTradeReviewInput,
 } from "../validations/journal.validation.js";
 import {
   applyJournalBehaviourFlags,
@@ -47,7 +48,7 @@ const JOURNAL_LIST_SELECT =
   "_id journalDate status tradingAccount trades psychology review discipline ai behaviourFlags createdAt updatedAt";
 
 const TRADE_LIST_SELECT =
-  "symbol instrument direction status entryPrice exitPrice stopLoss takeProfit lotSize riskPercentage profitLoss profitLossCurrency normalizedProfitLoss plannedRR achievedRR session notes openedAt closedAt createdAt tradingAccount source platform brokerMetadata commission swap externalId externalPositionId externalOrderId externalDealId screenshotAnalysis behaviourFlags";
+  "symbol instrument direction status entryPrice exitPrice stopLoss takeProfit lotSize requestedLotSize remainingLotSize riskPercentage profitLoss profitLossCurrency normalizedProfitLoss plannedRR achievedRR session customSessionLabel orderType strategyLabel setup notes openedAt closedAt createdAt tradingAccount source platform brokerMetadata commission swap fee externalId externalPositionId externalOrderId externalDealId screenshotAnalysis behaviourFlags closeReason hitTakeProfit hitStopLoss exitFollowedPlan partialCloses postTradeReview aiTradeAnalysis";
 
 const ACCOUNT_LIST_SELECT =
   "accountName accountNumber broker accountType currency accountCurrency currentBalance currentEquity isActive status profitTarget maxDrawnDown initialBalance";
@@ -649,6 +650,10 @@ async function createJournalTradeService(journalId, data, userId) {
     stopLoss: calculated.stopLoss,
     takeProfit: calculated.takeProfit,
     lotSize: calculated.lotSize,
+    requestedLotSize:
+      result.data.requestedLotSize ?? calculated.lotSize ?? null,
+    remainingLotSize:
+      result.data.remainingLotSize ?? calculated.lotSize ?? null,
     riskPercentage: calculated.riskPercentage,
     plannedRR: calculated.plannedRR,
     plannedRiskAmount: calculated.riskAmount,
@@ -669,6 +674,10 @@ async function createJournalTradeService(journalId, data, userId) {
     },
     status: result.data.status,
     session: result.data.session,
+    customSessionLabel: result.data.customSessionLabel || "",
+    orderType: result.data.orderType || "market",
+    strategyLabel: result.data.strategyLabel || "",
+    setup: result.data.setup || {},
     openedAt: result.data.openedAt,
     notes: result.data.notes,
     screenshots: result.data.screenshots,
@@ -763,17 +772,95 @@ async function closeJournalTradeService(journalId, tradeId, data, userId) {
   }
 
   if (["ctrader", "metatrader"].includes(trade.source)) {
-    return { success: false, statusCode: 409, message: "Broker trades are updated through broker sync." };
+    return {
+      success: false,
+      statusCode: 409,
+      message: "Broker trades are updated through broker sync.",
+    };
   }
   if (trade.openedAt && result.data.closedAt < new Date(trade.openedAt)) {
-    return { success: false, statusCode: 400, message: "Closed date cannot be before the trade opened." };
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Closed date cannot be before the trade opened.",
+    };
   }
 
   const account = await TradingAccount.findOne({
     _id: trade.tradingAccount || journal.tradingAccount,
     userId,
   }).select("currentBalance currency accountCurrency");
+  const rawRemaining = Number(trade.remainingLotSize);
+  const rawLotSize = Number(trade.lotSize);
+  const hasKnownVolume =
+    Number.isFinite(rawRemaining) || Number.isFinite(rawLotSize);
+  const currentRemaining = Number.isFinite(rawRemaining)
+    ? rawRemaining
+    : Number.isFinite(rawLotSize)
+      ? rawLotSize
+      : null;
+  const requestedClosedLotSize =
+    result.data.closedLotSize !== undefined
+      ? Number(result.data.closedLotSize)
+      : undefined;
+  if (
+    requestedClosedLotSize !== undefined &&
+    (!Number.isFinite(requestedClosedLotSize) || requestedClosedLotSize <= 0)
+  ) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Closed volume must be greater than zero.",
+    };
+  }
+  if (
+    hasKnownVolume &&
+    requestedClosedLotSize !== undefined &&
+    requestedClosedLotSize - currentRemaining > 1e-8
+  ) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Closed volume cannot exceed the remaining open volume.",
+    };
+  }
+  if (result.data.isPartial && !hasKnownVolume && requestedClosedLotSize === undefined) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Closed volume is required for a partial close.",
+    };
+  }
+
+  const closedLotSize = hasKnownVolume
+    ? requestedClosedLotSize !== undefined
+      ? requestedClosedLotSize
+      : currentRemaining
+    : requestedClosedLotSize;
+  const isPartial =
+    Boolean(result.data.isPartial) ||
+    (hasKnownVolume &&
+      Number.isFinite(closedLotSize) &&
+      closedLotSize < currentRemaining - 1e-8);
+  if (isPartial && (!Number.isFinite(closedLotSize) || closedLotSize <= 0)) {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Closed volume must be greater than zero.",
+    };
+  }
   const estimated = estimateProfitLoss(trade, result.data.exitPrice, account);
+  const sliceRatio =
+    hasKnownVolume &&
+    Number.isFinite(currentRemaining) &&
+    currentRemaining > 0 &&
+    Number.isFinite(closedLotSize)
+      ? closedLotSize / currentRemaining
+      : 1;
+  const estimatedSlice =
+    Number.isFinite(estimated.profitLoss)
+      ? estimated.profitLoss * sliceRatio
+      : estimated.profitLoss;
   const profitLoss =
     result.data.profitLoss !== undefined
       ? result.data.profitLoss
@@ -781,7 +868,7 @@ async function closeJournalTradeService(journalId, tradeId, data, userId) {
         ? 0
         : result.data.status === "Breakeven"
           ? 0
-          : estimated.profitLoss;
+          : estimatedSlice;
   const achievedRR =
     result.data.achievedRR !== undefined
       ? result.data.achievedRR
@@ -789,31 +876,68 @@ async function closeJournalTradeService(journalId, tradeId, data, userId) {
         ? 0
         : estimated.achievedRR;
 
-  trade.exitPrice = result.data.exitPrice;
-  trade.status = result.data.status;
-  trade.closedAt = result.data.closedAt;
-  trade.profitLoss = profitLoss;
-  trade.profitLossCurrency =
-    trade.profitLossCurrency || account?.accountCurrency || account?.currency;
-  trade.achievedRR = achievedRR;
-  if (result.data.pips !== undefined) trade.pips = result.data.pips;
-  if (result.data.notes) {
-    trade.notes = [trade.notes, result.data.notes].filter(Boolean).join("\n");
+  const remainingLotSize =
+    hasKnownVolume && Number.isFinite(closedLotSize)
+      ? Math.max(0, currentRemaining - closedLotSize)
+      : isPartial
+        ? null
+        : 0;
+  const nextStatus = isPartial ? "Open" : result.data.status;
+  const previousProfitLoss = Number(trade.profitLoss || 0);
+  const nextProfitLoss =
+    previousProfitLoss + Number(profitLoss || 0);
+  const partialCloses = Array.isArray(trade.partialCloses)
+    ? [...trade.partialCloses]
+    : [];
+  if (isPartial || partialCloses.length) {
+    partialCloses.push({
+      closedAt: result.data.closedAt,
+      exitPrice: result.data.exitPrice,
+      closedLotSize: Number.isFinite(closedLotSize) ? closedLotSize : 0,
+      profitLoss,
+      notes: result.data.notes || "",
+      createdAt: new Date(),
+    });
   }
+
+  const updates = {
+    exitPrice: result.data.exitPrice,
+    status: nextStatus,
+    closedAt: isPartial ? trade.closedAt || null : result.data.closedAt,
+    profitLoss: nextProfitLoss,
+    profitLossCurrency:
+      trade.profitLossCurrency || account?.accountCurrency || account?.currency,
+    achievedRR,
+    ...(remainingLotSize !== null ? { remainingLotSize } : {}),
+    ...(result.data.pips !== undefined ? { pips: result.data.pips } : {}),
+    ...(result.data.closeReason ? { closeReason: result.data.closeReason } : {}),
+    ...(result.data.exitFollowedPlan
+      ? { exitFollowedPlan: result.data.exitFollowedPlan }
+      : {}),
+    ...(result.data.hitTakeProfit !== undefined
+      ? { hitTakeProfit: result.data.hitTakeProfit }
+      : {}),
+    ...(result.data.hitStopLoss !== undefined
+      ? { hitStopLoss: result.data.hitStopLoss }
+      : {}),
+    ...(partialCloses.length ? { partialCloses } : {}),
+  };
+  if (result.data.notes) {
+    updates.notes = [trade.notes, result.data.notes].filter(Boolean).join("\n");
+  }
+
   // Claim the open trade atomically so a repeated request cannot apply P/L twice.
   const closedTrade = await Trade.findOneAndUpdate(
     { _id: tradeId, journal: journalId, user: userId, status: "Open" },
-    { $set: {
-      exitPrice: trade.exitPrice, status: trade.status, closedAt: trade.closedAt,
-      profitLoss: trade.profitLoss, profitLossCurrency: trade.profitLossCurrency,
-      achievedRR: trade.achievedRR,
-      ...(trade.pips !== undefined ? { pips: trade.pips } : {}),
-      ...(trade.notes ? { notes: trade.notes } : {}),
-    } },
+    { $set: updates },
     { new: true, runValidators: true },
   );
   if (!closedTrade) {
-    return { success: false, statusCode: 409, message: "This trade is already closed." };
+    return {
+      success: false,
+      statusCode: 409,
+      message: "This trade is already closed.",
+    };
   }
 
   const tradingAccount = await applyClosedTradeToAccount({
@@ -827,7 +951,7 @@ async function closeJournalTradeService(journalId, tradeId, data, userId) {
       userId,
       journal,
       trade: closedTrade,
-      event: "trade_close",
+      event: isPartial ? "trade_partial_close" : "trade_close",
     }),
   );
 
@@ -835,6 +959,8 @@ async function closeJournalTradeService(journalId, tradeId, data, userId) {
     success: true,
     data: closedTrade,
     tradingAccount,
+    partialClose: isPartial,
+    reviewRequired: !isPartial && nextStatus !== "Cancelled",
   };
 }
 
@@ -1006,6 +1132,92 @@ async function previewJournalTradeService(data = {}, userId) {
   };
 }
 
+async function submitTradeReviewService(journalId, tradeId, data, userId) {
+  const result = validateTradeReviewInput(data);
+  if (!result.isValid) {
+    return { success: false, statusCode: 400, message: result.errors.join(" ") };
+  }
+
+  const trade = await Trade.findOne({
+    _id: tradeId,
+    journal: journalId,
+    user: userId,
+  });
+  if (!trade) {
+    return { success: false, statusCode: 404, message: "Trade not found." };
+  }
+  if (trade.status === "Open") {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Close the trade before submitting a post-trade review.",
+    };
+  }
+
+  const now = new Date();
+  if (result.data.skip) {
+    trade.postTradeReview = {
+      ...(trade.postTradeReview?.toObject?.() || trade.postTradeReview || {}),
+      skippedAt: now,
+    };
+    await trade.save();
+    return {
+      success: true,
+      data: trade,
+      skipped: true,
+    };
+  }
+
+  trade.postTradeReview = {
+    completedAt: now,
+    skippedAt: null,
+    emotionsBefore: result.data.emotionsBefore,
+    emotionsDuring: result.data.emotionsDuring,
+    emotionsAfter: result.data.emotionsAfter,
+    customEmotion: result.data.customEmotion,
+    followedTradingPlan: result.data.followedTradingPlan,
+    respectedRisk: result.data.respectedRisk,
+    followedStrategy: result.data.followedStrategy,
+    enteredForRightReasons: result.data.enteredForRightReasons,
+    exitedAccordingToPlan: result.data.exitedAccordingToPlan,
+    impulsiveDecisions: result.data.impulsiveDecisions,
+    whyEntered: result.data.whyEntered,
+    whyClosed: result.data.whyClosed,
+    whatWentWell: result.data.whatWentWell,
+    whatCouldImprove: result.data.whatCouldImprove,
+    lessonLearned: result.data.lessonLearned,
+    wouldTakeAgain: result.data.wouldTakeAgain,
+    notes: result.data.notes,
+  };
+
+  if (
+    result.data.exitedAccordingToPlan &&
+    !trade.exitFollowedPlan
+  ) {
+    trade.exitFollowedPlan = result.data.exitedAccordingToPlan;
+  }
+
+  await trade.save();
+
+  const journal = await Journal.findOne({ _id: journalId, user: userId });
+  if (journal) {
+    runBehaviourDetectionSafe(() =>
+      applyTradeBehaviourFlags({
+        userId,
+        journal,
+        trade,
+        event: "trade_review",
+      }),
+    );
+  }
+
+  return {
+    success: true,
+    data: trade,
+    skipped: false,
+  };
+}
+
 export {
   closeJournalTradeService,
   completeJournalService,
@@ -1015,4 +1227,5 @@ export {
   getTodayJournalStatusService,
   getUserJournalsService,
   previewJournalTradeService,
+  submitTradeReviewService,
 };

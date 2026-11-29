@@ -169,7 +169,7 @@ async function getAnalyticsService(userId, tradingAccountId, dateRange = {}) {
     )
     .populate(
       "trades",
-      "symbol instrument direction status profitLoss profitLossCurrency normalizedProfitLoss plannedRR achievedRR session openedAt closedAt riskPercentage tradingAccount",
+      "symbol instrument direction status profitLoss profitLossCurrency normalizedProfitLoss plannedRR achievedRR session openedAt closedAt riskPercentage tradingAccount closeReason postTradeReview strategyLabel",
     )
     .populate(
       "tradingAccount",
@@ -480,6 +480,40 @@ async function getAnalyticsService(userId, tradingAccountId, dateRange = {}) {
       "Comparisons describe association in this period. They do not prove that following the plan caused better results.",
   };
 
+  const emotionCounts = new Map();
+  const closeReasonCounts = new Map();
+  for (const trade of trades) {
+    const review = trade.postTradeReview || {};
+    for (const emotion of [
+      ...(review.emotionsBefore || []),
+      ...(review.emotionsDuring || []),
+      ...(review.emotionsAfter || []),
+    ]) {
+      const key = String(emotion || "").trim();
+      if (!key) continue;
+      emotionCounts.set(key, (emotionCounts.get(key) || 0) + 1);
+    }
+    if (trade.closeReason) {
+      closeReasonCounts.set(
+        trade.closeReason,
+        (closeReasonCounts.get(trade.closeReason) || 0) + 1,
+      );
+    }
+  }
+  const tradeReviewInsights = {
+    reviewedTrades: trades.filter((trade) => trade.postTradeReview?.completedAt)
+      .length,
+    topEmotions: [...emotionCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([emotion, count]) => ({ emotion, count })),
+    topCloseReasons: [...closeReasonCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([reason, count]) => ({ reason, count })),
+    note: "Emotion and close-reason tallies come from user reviews. They describe frequency, not causation.",
+  };
+
   return {
     success: true,
     data: {
@@ -577,6 +611,7 @@ async function getAnalyticsService(userId, tradingAccountId, dateRange = {}) {
       },
       insights,
       planCompliance: planComplianceAnalytics,
+      tradeReviews: tradeReviewInsights,
       accounts: accounts.map((account) => ({
         _id: account._id,
         accountName: account.accountName,

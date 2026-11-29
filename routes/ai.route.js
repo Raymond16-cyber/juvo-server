@@ -15,6 +15,7 @@ import {
   planComplianceController,
   putCheckinPreferencesController,
   startAiTrialController,
+  tradeAnalysisController,
   updatePlanComplianceController,
 } from "../controllers/ai.controller.js";
 import { transcribeAudioController } from "../controllers/transcription.controller.js";
@@ -80,6 +81,12 @@ aiRoutes.get(
   getConversationController,
 );
 aiRoutes.post("/chat", requireAuth, requireJuvoAi, chatController);
+aiRoutes.post(
+  "/trade-analysis",
+  requireAuth,
+  requireJuvoAi,
+  tradeAnalysisController,
+);
 
 aiRoutes.post(
   "/journal-interviewer",

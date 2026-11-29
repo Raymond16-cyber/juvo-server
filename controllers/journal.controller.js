@@ -7,6 +7,7 @@ import {
   getTodayJournalStatusService,
   getUserJournalsService,
   previewJournalTradeService,
+  submitTradeReviewService,
 } from "../services/journal.service.js";
 import { getJournalStreakService } from "../services/journalStreak.service.js";
 import { getTodayBounds, getUserTimeZone } from "../utils/timezone.js";
@@ -266,6 +267,34 @@ async function closeJournalTradeController(req, res, next) {
       message: accountMessage,
       data: result.data,
       tradingAccount: result.tradingAccount,
+      partialClose: Boolean(result.partialClose),
+      reviewRequired: Boolean(result.reviewRequired),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function submitTradeReviewController(req, res, next) {
+  try {
+    const { journalId, tradeId } = req.params;
+    const result = await submitTradeReviewService(
+      journalId,
+      tradeId,
+      req.body?.data || req.body || {},
+      req.user.id,
+    );
+    if (!result.success) {
+      return res
+        .status(result.statusCode || 400)
+        .json({ message: result.message });
+    }
+    return res.status(200).json({
+      message: result.skipped
+        ? "Post-trade review skipped. You can complete it later."
+        : "Post-trade review saved.",
+      data: result.data,
+      skipped: Boolean(result.skipped),
     });
   } catch (err) {
     next(err);
@@ -327,4 +356,5 @@ export {
   getTodayJournalStatusController,
   getUserJournalsController,
   previewJournalTradeController,
+  submitTradeReviewController,
 };

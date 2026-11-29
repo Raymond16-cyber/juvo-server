@@ -155,8 +155,49 @@ function validateTradeInput(payload = {}) {
   }
   if (!Number.isFinite(openedAt.getTime())) errors.push("Opened date is invalid.");
   if (tradingAccount && !isValidObjectId(tradingAccount)) errors.push("Trading account is invalid.");
-  if (session && !["Asian", "Tokyo", "London", "New York"].includes(session)) {
+  if (
+    session &&
+    !["Asian", "Sydney", "Tokyo", "London", "New York", "Custom"].includes(
+      session,
+    )
+  ) {
     errors.push("Trading session is invalid.");
+  }
+
+  const orderType = String(payload.orderType || "market").trim().toLowerCase();
+  if (
+    payload.orderType !== undefined &&
+    !["market", "limit", "stop", "stop_limit", "other"].includes(orderType)
+  ) {
+    errors.push("Order type is invalid.");
+  }
+
+  const strategyLabel = String(payload.strategyLabel || "").trim().slice(0, 120);
+  const customSessionLabel = String(payload.customSessionLabel || "")
+    .trim()
+    .slice(0, 80);
+  const setupPayload =
+    payload.setup && typeof payload.setup === "object" ? payload.setup : {};
+  const confluences = Array.isArray(setupPayload.confluences)
+    ? setupPayload.confluences
+        .map((item) => String(item || "").trim())
+        .filter(Boolean)
+        .slice(0, 12)
+    : typeof setupPayload.confluences === "string"
+      ? String(setupPayload.confluences)
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, 12)
+      : [];
+  const higherTimeframeBias = String(setupPayload.higherTimeframeBias || "")
+    .trim()
+    .toLowerCase();
+  if (
+    higherTimeframeBias &&
+    !["bullish", "bearish", "ranging", "unclear"].includes(higherTimeframeBias)
+  ) {
+    errors.push("Higher-timeframe bias is invalid.");
   }
 
   return {
@@ -171,6 +212,9 @@ function validateTradeInput(payload = {}) {
       stopLoss,
       ...(Number.isFinite(takeProfit) && takeProfit > 0 ? { takeProfit } : {}),
       ...(Number.isFinite(lotSize) && lotSize > 0 ? { lotSize } : {}),
+      ...(Number.isFinite(lotSize) && lotSize > 0
+        ? { requestedLotSize: lotSize, remainingLotSize: lotSize }
+        : {}),
       riskPercentage,
       ...(Number.isFinite(plannedRR) && plannedRR > 0 ? { plannedRR } : {}),
       targetMode,
@@ -180,6 +224,34 @@ function validateTradeInput(payload = {}) {
       ...(pips !== undefined ? { pips } : {}),
       status,
       ...(session ? { session } : {}),
+      ...(customSessionLabel ? { customSessionLabel } : {}),
+      orderType: ["market", "limit", "stop", "stop_limit", "other"].includes(
+        orderType,
+      )
+        ? orderType
+        : "market",
+      ...(strategyLabel ? { strategyLabel } : {}),
+      setup: {
+        ...(higherTimeframeBias ? { higherTimeframeBias } : {}),
+        marketStructure: String(setupPayload.marketStructure || "")
+          .trim()
+          .slice(0, 200),
+        entryTimeframe: String(setupPayload.entryTimeframe || "")
+          .trim()
+          .slice(0, 20),
+        analysisTimeframe: String(setupPayload.analysisTimeframe || "")
+          .trim()
+          .slice(0, 20),
+        pointOfInterest: String(setupPayload.pointOfInterest || "")
+          .trim()
+          .slice(0, 200),
+        entryConfirmation: String(setupPayload.entryConfirmation || "")
+          .trim()
+          .slice(0, 300),
+        confluences,
+        entryReason: String(setupPayload.entryReason || "").trim().slice(0, 1000),
+        tradeThesis: String(setupPayload.tradeThesis || "").trim().slice(0, 2000),
+      },
       openedAt,
       ...(tradingAccount ? { tradingAccount } : {}),
       ...(payload.closedAt ? { closedAt: new Date(payload.closedAt) } : {}),
@@ -281,23 +353,73 @@ function validateCloseTradeInput(payload = {}) {
   const profitLoss = toOptionalNumber(payload.profitLoss);
   const pips = toOptionalNumber(payload.pips);
   const achievedRR = toOptionalNumber(payload.achievedRR);
+  const closedLotSize = toOptionalNumber(payload.closedLotSize);
   const status = String(payload.status || "Closed").trim();
   const notes = String(payload.notes || "").trim();
   const closedAt = payload.closedAt ? new Date(payload.closedAt) : new Date();
+  const closeReason = String(payload.closeReason || "").trim();
+  const exitFollowedPlan = String(payload.exitFollowedPlan || "").trim();
+  const hitTakeProfit =
+    payload.hitTakeProfit === undefined
+      ? undefined
+      : Boolean(payload.hitTakeProfit);
+  const hitStopLoss =
+    payload.hitStopLoss === undefined ? undefined : Boolean(payload.hitStopLoss);
+  const isPartial = Boolean(payload.partialClose || payload.isPartialClose);
 
   if (!Number.isFinite(exitPrice) || exitPrice <= 0) {
     errors.push("Exit price must be greater than zero.");
   }
-  if (!["Closed", "Breakeven", "Cancelled"].includes(status)) {
+  if (!["Closed", "Breakeven", "Cancelled"].includes(status) && !isPartial) {
     errors.push("Close status is invalid.");
   }
-  for (const [label, value] of Object.entries({ "Profit/loss": profitLoss, Pips: pips, "Achieved RR": achievedRR })) {
-    if (value !== undefined && !Number.isFinite(value)) errors.push(`${label} must be a finite number.`);
+  for (const [label, value] of Object.entries({
+    "Profit/loss": profitLoss,
+    Pips: pips,
+    "Achieved RR": achievedRR,
+    "Closed volume": closedLotSize,
+  })) {
+    if (value !== undefined && !Number.isFinite(value)) {
+      errors.push(`${label} must be a finite number.`);
+    }
+  }
+  if (
+    closedLotSize !== undefined &&
+    (!Number.isFinite(closedLotSize) || closedLotSize <= 0)
+  ) {
+    errors.push("Closed volume must be greater than zero.");
   }
   if (!Number.isFinite(closedAt.getTime())) errors.push("Closed date is invalid.");
-  if (["Cancelled", "Breakeven"].includes(status) &&
-      ((profitLoss !== undefined && profitLoss !== 0) || (achievedRR !== undefined && achievedRR !== 0))) {
-    errors.push("Cancelled and breakeven trades must have zero profit/loss and achieved RR.");
+  if (
+    ["Cancelled", "Breakeven"].includes(status) &&
+    ((profitLoss !== undefined && profitLoss !== 0) ||
+      (achievedRR !== undefined && achievedRR !== 0))
+  ) {
+    errors.push(
+      "Cancelled and breakeven trades must have zero profit/loss and achieved RR.",
+    );
+  }
+  if (
+    closeReason &&
+    ![
+      "take_profit",
+      "stop_loss",
+      "manual_plan",
+      "manual_impulse",
+      "time_based",
+      "news",
+      "broker_stop",
+      "partial_then_runner",
+      "other",
+    ].includes(closeReason)
+  ) {
+    errors.push("Close reason is invalid.");
+  }
+  if (
+    exitFollowedPlan &&
+    !["yes", "partially", "no", "not_applicable"].includes(exitFollowedPlan)
+  ) {
+    errors.push("Exit plan adherence is invalid.");
   }
 
   return {
@@ -305,19 +427,107 @@ function validateCloseTradeInput(payload = {}) {
     errors,
     data: {
       exitPrice,
-      status,
+      status: isPartial ? "Open" : status,
       closedAt,
+      isPartial,
       ...(profitLoss !== undefined ? { profitLoss } : {}),
       ...(pips !== undefined ? { pips } : {}),
       ...(achievedRR !== undefined ? { achievedRR } : {}),
+      ...(closedLotSize !== undefined ? { closedLotSize } : {}),
       ...(notes ? { notes } : {}),
+      ...(closeReason ? { closeReason } : {}),
+      ...(exitFollowedPlan ? { exitFollowedPlan } : {}),
+      ...(hitTakeProfit !== undefined ? { hitTakeProfit } : {}),
+      ...(hitStopLoss !== undefined ? { hitStopLoss } : {}),
     },
   };
 }
 
+const REVIEW_EMOTIONS = new Set([
+  "confident",
+  "calm",
+  "fearful",
+  "anxious",
+  "excited",
+  "impatient",
+  "frustrated",
+  "greedy",
+  "uncertain",
+  "disciplined",
+  "other",
+]);
+
+const REVIEW_ANSWERS = new Set(["yes", "partially", "no", "not_applicable", ""]);
+
+function normalizeEmotionList(value) {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value
+        .map((item) => String(item || "").trim().toLowerCase())
+        .filter((item) => REVIEW_EMOTIONS.has(item)),
+    ),
+  ].slice(0, 8);
+}
+
+function validateTradeReviewInput(payload = {}) {
+  payload = payload || {};
+  const errors = [];
+  const skip = Boolean(payload.skip);
+  const adherenceFields = [
+    "followedTradingPlan",
+    "respectedRisk",
+    "followedStrategy",
+    "enteredForRightReasons",
+    "exitedAccordingToPlan",
+    "impulsiveDecisions",
+  ];
+
+  const data = {
+    skip,
+    emotionsBefore: normalizeEmotionList(payload.emotionsBefore),
+    emotionsDuring: normalizeEmotionList(payload.emotionsDuring),
+    emotionsAfter: normalizeEmotionList(payload.emotionsAfter),
+    customEmotion: String(payload.customEmotion || "").trim().slice(0, 80),
+    whyEntered: String(payload.whyEntered || "").trim().slice(0, 1000),
+    whyClosed: String(payload.whyClosed || "").trim().slice(0, 1000),
+    whatWentWell: String(payload.whatWentWell || "").trim().slice(0, 1000),
+    whatCouldImprove: String(payload.whatCouldImprove || "")
+      .trim()
+      .slice(0, 1000),
+    lessonLearned: String(payload.lessonLearned || "").trim().slice(0, 1000),
+    wouldTakeAgain: String(payload.wouldTakeAgain || "").trim().toLowerCase(),
+    notes: String(payload.notes || "").trim().slice(0, 2000),
+  };
+
+  for (const field of adherenceFields) {
+    const value = String(payload[field] || "").trim().toLowerCase();
+    if (value && !REVIEW_ANSWERS.has(value)) {
+      errors.push(`${field} is invalid.`);
+    } else {
+      data[field] = value;
+    }
+  }
+
+  if (
+    data.wouldTakeAgain &&
+    !["yes", "no", "depends", ""].includes(data.wouldTakeAgain)
+  ) {
+    errors.push("wouldTakeAgain is invalid.");
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+    data,
+  };
+}
+
 export {
+  REVIEW_EMOTIONS,
   validateCloseTradeInput,
   validateCompleteJournalInput,
   validateJournalInput,
   validateTradeInput,
+  validateTradeReviewInput,
 };

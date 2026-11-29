@@ -14,6 +14,7 @@ import {
   JUVO_JOURNAL_INTERVIEWER_INSTRUCTIONS,
   JUVO_PERIOD_REVIEW_INSTRUCTIONS,
   JUVO_PLAN_COMPLIANCE_INSTRUCTIONS,
+  JUVO_TRADE_ANALYSIS_INSTRUCTIONS,
 } from "../prompts/aiPrompts.js";
 import { sanitizeModelIdentity } from "../utils/sanitizeModelIdentity.js";
 import { getAnalyticsService } from "./analytics.service.js";
@@ -1483,6 +1484,156 @@ async function updateAiCheckinPreferences(userId, body = {}) {
   };
 }
 
+async function generateTradeAnalysis({
+  userId,
+  journalId,
+  tradeId,
+  forceRefresh = false,
+  plan,
+  trialActive,
+}) {
+  const quota = await assertWithinQuota(userId, ENTITLEMENTS.JUVO_AI, {
+    plan,
+    trialActive,
+  });
+  if (!quota.success) return quota;
+
+  if (
+    !mongoose.Types.ObjectId.isValid(journalId) ||
+    !mongoose.Types.ObjectId.isValid(tradeId)
+  ) {
+    return { success: false, statusCode: 400, message: "Invalid trade." };
+  }
+
+  const trade = await Trade.findOne({
+    _id: tradeId,
+    journal: journalId,
+    user: userId,
+  }).lean();
+  if (!trade) {
+    return { success: false, statusCode: 404, message: "Trade not found." };
+  }
+  if (trade.status === "Open") {
+    return {
+      success: false,
+      statusCode: 400,
+      message: "Analyze trades after they are closed.",
+    };
+  }
+
+  const sourcePayload = {
+    trade: {
+      symbol: trade.symbol,
+      instrument: trade.instrument,
+      direction: trade.direction,
+      status: trade.status,
+      session: trade.session,
+      strategyLabel: trade.strategyLabel,
+      orderType: trade.orderType,
+      entryPrice: trade.entryPrice,
+      exitPrice: trade.exitPrice,
+      stopLoss: trade.stopLoss,
+      takeProfit: trade.takeProfit,
+      lotSize: trade.lotSize,
+      remainingLotSize: trade.remainingLotSize,
+      riskPercentage: trade.riskPercentage,
+      plannedRR: trade.plannedRR,
+      achievedRR: trade.achievedRR,
+      profitLoss: trade.profitLoss,
+      commission: trade.commission,
+      swap: trade.swap,
+      closeReason: trade.closeReason,
+      hitTakeProfit: trade.hitTakeProfit,
+      hitStopLoss: trade.hitStopLoss,
+      exitFollowedPlan: trade.exitFollowedPlan,
+      setup: trade.setup,
+      openedAt: trade.openedAt,
+      closedAt: trade.closedAt,
+      source: trade.source,
+    },
+    review: trade.postTradeReview || null,
+  };
+  const contentHash = stableHash(sourcePayload);
+
+  if (
+    !forceRefresh &&
+    trade.aiTradeAnalysis?.contentHash === contentHash &&
+    trade.aiTradeAnalysis?.summary
+  ) {
+    return {
+      success: true,
+      data: {
+        ...trade.aiTradeAnalysis,
+        cached: true,
+      },
+      usage: quota.usage,
+    };
+  }
+
+  const result = await completeWithGemini([
+    { role: "system", content: JUVO_TRADE_ANALYSIS_INSTRUCTIONS },
+    { role: "user", content: JSON.stringify(sourcePayload) },
+  ]);
+  if (!result.success) return result;
+
+  const parsed = parseJsonText(result.text) || {};
+  const analysis = {
+    generatedAt: new Date(),
+    summary: sanitizeModelIdentity(String(parsed.summary || result.text).trim()),
+    strengths: Array.isArray(parsed.strengths)
+      ? parsed.strengths.map((item) => sanitizeModelIdentity(String(item))).slice(0, 5)
+      : [],
+    improvements: Array.isArray(parsed.improvements)
+      ? parsed.improvements
+          .map((item) => sanitizeModelIdentity(String(item)))
+          .slice(0, 5)
+      : [],
+    planObservations: Array.isArray(parsed.planObservations)
+      ? parsed.planObservations
+          .map((item) => sanitizeModelIdentity(String(item)))
+          .slice(0, 5)
+      : [],
+    riskObservations: Array.isArray(parsed.riskObservations)
+      ? parsed.riskObservations
+          .map((item) => sanitizeModelIdentity(String(item)))
+          .slice(0, 5)
+      : [],
+    behaviouralObservations: Array.isArray(parsed.behaviouralObservations)
+      ? parsed.behaviouralObservations
+          .map((item) => sanitizeModelIdentity(String(item)))
+          .slice(0, 5)
+      : [],
+    lessons: Array.isArray(parsed.lessons)
+      ? parsed.lessons.map((item) => sanitizeModelIdentity(String(item))).slice(0, 5)
+      : [],
+    recommendations: Array.isArray(parsed.recommendations)
+      ? parsed.recommendations
+          .map((item) => sanitizeModelIdentity(String(item)))
+          .slice(0, 5)
+      : [],
+    planSuggestionHints: Array.isArray(parsed.planSuggestionHints)
+      ? parsed.planSuggestionHints.slice(0, 1)
+      : [],
+    contentHash,
+  };
+
+  await Trade.updateOne(
+    { _id: tradeId, user: userId },
+    { $set: { aiTradeAnalysis: analysis } },
+  );
+
+  const usage = await incrementUsage(userId, ENTITLEMENTS.JUVO_AI);
+
+  return {
+    success: true,
+    data: {
+      ...analysis,
+      cached: false,
+    },
+    usage: { ...quota.usage, used: usage.used },
+  };
+}
+
 export {
   METRIC_KEYS,
   buildPlanComplianceChecks,
@@ -1492,6 +1643,7 @@ export {
   generateJournalInterviewer,
   generatePeriodReview,
   generatePlanCompliance,
+  generateTradeAnalysis,
   getAiCheckinState,
   interviewerSourcePayload,
   stableHash,

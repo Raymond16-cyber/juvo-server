@@ -142,7 +142,204 @@ const tradeSchema = new mongoose.Schema(
 
     session: {
       type: String,
-      enum: ["Asian", "Tokyo", "London", "New York"],
+      enum: ["Asian", "Sydney", "Tokyo", "London", "New York", "Custom"],
+    },
+
+    customSessionLabel: {
+      type: String,
+      trim: true,
+      maxlength: 80,
+      default: "",
+    },
+
+    orderType: {
+      type: String,
+      enum: ["market", "limit", "stop", "stop_limit", "other"],
+      default: "market",
+    },
+
+    strategyLabel: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: "",
+    },
+
+    setup: {
+      higherTimeframeBias: {
+        type: String,
+        enum: ["bullish", "bearish", "ranging", "unclear", ""],
+        default: "",
+      },
+      marketStructure: {
+        type: String,
+        trim: true,
+        maxlength: 200,
+        default: "",
+      },
+      entryTimeframe: {
+        type: String,
+        trim: true,
+        maxlength: 20,
+        default: "",
+      },
+      analysisTimeframe: {
+        type: String,
+        trim: true,
+        maxlength: 20,
+        default: "",
+      },
+      pointOfInterest: {
+        type: String,
+        trim: true,
+        maxlength: 200,
+        default: "",
+      },
+      entryConfirmation: {
+        type: String,
+        trim: true,
+        maxlength: 300,
+        default: "",
+      },
+      confluences: {
+        type: [String],
+        default: [],
+      },
+      entryReason: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: "",
+      },
+      tradeThesis: {
+        type: String,
+        trim: true,
+        maxlength: 2000,
+        default: "",
+      },
+    },
+
+    requestedLotSize: {
+      type: Number,
+      default: null,
+    },
+
+    remainingLotSize: {
+      type: Number,
+      default: null,
+    },
+
+    partialCloses: [
+      {
+        closedAt: { type: Date, required: true },
+        exitPrice: { type: Number, required: true },
+        closedLotSize: { type: Number, required: true },
+        profitLoss: { type: Number, default: 0 },
+        notes: { type: String, trim: true, maxlength: 500, default: "" },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
+
+    closeReason: {
+      type: String,
+      enum: [
+        "take_profit",
+        "stop_loss",
+        "manual_plan",
+        "manual_impulse",
+        "time_based",
+        "news",
+        "broker_stop",
+        "partial_then_runner",
+        "other",
+        "",
+      ],
+      default: "",
+    },
+
+    hitTakeProfit: {
+      type: Boolean,
+      default: null,
+    },
+
+    hitStopLoss: {
+      type: Boolean,
+      default: null,
+    },
+
+    exitFollowedPlan: {
+      type: String,
+      enum: ["yes", "partially", "no", "not_applicable", ""],
+      default: "",
+    },
+
+    postTradeReview: {
+      completedAt: { type: Date, default: null },
+      skippedAt: { type: Date, default: null },
+      emotionsBefore: { type: [String], default: [] },
+      emotionsDuring: { type: [String], default: [] },
+      emotionsAfter: { type: [String], default: [] },
+      customEmotion: { type: String, trim: true, maxlength: 80, default: "" },
+      followedTradingPlan: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      respectedRisk: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      followedStrategy: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      enteredForRightReasons: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      exitedAccordingToPlan: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      impulsiveDecisions: {
+        type: String,
+        enum: ["yes", "partially", "no", "not_applicable", ""],
+        default: "",
+      },
+      whyEntered: { type: String, trim: true, maxlength: 1000, default: "" },
+      whyClosed: { type: String, trim: true, maxlength: 1000, default: "" },
+      whatWentWell: { type: String, trim: true, maxlength: 1000, default: "" },
+      whatCouldImprove: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: "",
+      },
+      lessonLearned: { type: String, trim: true, maxlength: 1000, default: "" },
+      wouldTakeAgain: {
+        type: String,
+        enum: ["yes", "no", "depends", ""],
+        default: "",
+      },
+      notes: { type: String, trim: true, maxlength: 2000, default: "" },
+    },
+
+    aiTradeAnalysis: {
+      generatedAt: { type: Date, default: null },
+      summary: { type: String, trim: true, maxlength: 2000, default: "" },
+      strengths: { type: [String], default: [] },
+      improvements: { type: [String], default: [] },
+      planObservations: { type: [String], default: [] },
+      riskObservations: { type: [String], default: [] },
+      behaviouralObservations: { type: [String], default: [] },
+      lessons: { type: [String], default: [] },
+      recommendations: { type: [String], default: [] },
+      planSuggestionHints: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      contentHash: { type: String, trim: true, default: "" },
     },
 
     openedAt: Date,

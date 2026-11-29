@@ -10,6 +10,7 @@ import {
   generateJournalInterviewer,
   generatePeriodReview,
   generatePlanCompliance,
+  generateTradeAnalysis,
   getAiCheckinState,
   updateAiCheckinPreferences,
   updatePlanComplianceManual,
@@ -306,6 +307,38 @@ async function updatePlanComplianceController(req, res, next) {
   }
 }
 
+async function tradeAnalysisController(req, res, next) {
+  try {
+    const userId = getUserId(req.user);
+    const ctx = planContextFromAccess(req.featureAccess);
+    const body = req.body?.data || req.body || {};
+    const result = await generateTradeAnalysis({
+      userId,
+      journalId: body.journalId,
+      tradeId: body.tradeId,
+      forceRefresh: Boolean(body.forceRefresh),
+      ...ctx,
+    });
+    if (!result.success) {
+      return res.status(result.statusCode || 400).json({
+        success: false,
+        code: result.code,
+        message: result.message,
+        usage: result.usage,
+      });
+    }
+    return res.status(200).json({
+      message: result.data.cached
+        ? "Cached trade analysis loaded."
+        : "Trade analysis ready.",
+      data: result.data,
+      usage: result.usage,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function periodReviewController(req, res, next) {
   try {
     const userId = getUserId(req.user);
@@ -455,5 +488,6 @@ export {
   planComplianceController,
   putCheckinPreferencesController,
   startAiTrialController,
+  tradeAnalysisController,
   updatePlanComplianceController,
 };

@@ -10,6 +10,7 @@ import {
   getTodayJournalStatusController,
   getUserJournalsController,
   previewJournalTradeController,
+  submitTradeReviewController,
 } from "../controllers/journal.controller.js";
 import {
   exportExcelController,
@@ -80,6 +81,11 @@ journalRoutes.patch(
   "/:journalId/trades/:tradeId/close",
   requireAuth,
   closeJournalTradeController,
+);
+journalRoutes.post(
+  "/:journalId/trades/:tradeId/review",
+  requireAuth,
+  submitTradeReviewController,
 );
 journalRoutes.post(
   "/:journalId/trades/:tradeId/screenshot-review",
